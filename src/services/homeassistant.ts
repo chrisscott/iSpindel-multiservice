@@ -1,7 +1,13 @@
 import { FastifyRequest } from "fastify";
 import getConfig, { Service } from "../config";
 import { IspindelData } from "../index.d";
-import { FetchError, isFetchError } from "../helpers";
+import {
+  FETCH_TIMEOUT_MS,
+  FetchError,
+  isFetchError,
+  isSafeDevicePathSegment,
+  sanitizeUrlForLog,
+} from "../helpers";
 
 export default async (request: FastifyRequest): Promise<void> => {
   if (!request.body) {
@@ -21,13 +27,15 @@ export default async (request: FastifyRequest): Promise<void> => {
   const data: IspindelData = request.body as IspindelData;
 
   const postData = async (
-    url: string | undefined,
+    url: string,
     deviceLabel: string,
     stateName: string,
     state: unknown,
     unitOfMeasurement: string,
-    token: string | undefined,
+    token: string,
   ) => {
+    const safeUrl = sanitizeUrlForLog(url);
+    const baseUrl = url.replace(/\/+$/, "");
     const payload = {
       state,
       attributes: {
@@ -37,11 +45,11 @@ export default async (request: FastifyRequest): Promise<void> => {
     };
 
     request.log.info(
-      `Sending data to homeassistant at ${url} for device ${deviceLabel} for state ${stateName} `,
+      `Sending data to homeassistant at ${safeUrl} for device ${deviceLabel} for state ${stateName}`,
     );
     try {
       const response = await fetch(
-        `${url}/api/states/sensor.${encodeURIComponent(deviceLabel)}_${stateName}`,
+        `${baseUrl}/api/states/sensor.${encodeURIComponent(deviceLabel)}_${stateName}`,
         {
           method: "POST",
           headers: {
@@ -49,23 +57,25 @@ export default async (request: FastifyRequest): Promise<void> => {
             Authorization: `Bearer ${token}`,
           },
           body: JSON.stringify(payload),
+          redirect: "error",
+          signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
         },
       );
       const resData = await response.text();
       if (!response.ok) {
         throw new FetchError(response.status, resData);
       }
-      request.log.info(`${response.status} response from ${url}: ${resData}`);
+      request.log.info(`${response.status} response from ${safeUrl}: ${resData}`);
     } catch (err: unknown) {
       if (isFetchError(err)) {
         request.log.error(
           err.responseData,
-          `Error from homeassistant at ${url} for device ${deviceLabel}`,
+          `Error from homeassistant at ${safeUrl} for device ${deviceLabel}`,
         );
       } else {
         request.log.error(
           err,
-          `Unexpected error sending data to homeassistant at ${url} for device ${deviceLabel}`,
+          `Unexpected error sending data to homeassistant at ${safeUrl} for device ${deviceLabel}`,
         );
       }
     }
@@ -76,7 +86,19 @@ export default async (request: FastifyRequest): Promise<void> => {
     const { deviceLabel = data.name, url, token } = service;
     if (!url) {
       request.log.error(`'url' not set for homeassistant service ${deviceLabel}. Data not sent.`);
-      break;
+      continue;
+    }
+    if (!token) {
+      request.log.error(
+        `Home Assistant service for ${deviceLabel} does not have a token in config.json or env. Skipping service.`,
+      );
+      continue;
+    }
+    if (!isSafeDevicePathSegment(deviceLabel)) {
+      request.log.error(
+        "Home Assistant service has missing or invalid device name. Skipping service.",
+      );
+      continue;
     }
 
     const { temperature, battery, gravity, angle } = data;

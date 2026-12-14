@@ -313,4 +313,103 @@ test("http service", async (t) => {
       "logs config load failure message",
     );
   });
+
+  t.test("redacts URL secrets and iSpindel token in logs", async (t) => {
+    const mockConfig = {
+      serverPath: "/test",
+      services: [
+        {
+          type: "http",
+          url: "https://log.brewfather.net/ispindel?id=super-secret-id",
+        },
+      ],
+    };
+    getConfigStub.resolves(mockConfig);
+
+    const ispindelData: IspindelData = {
+      name: "iSpindel001",
+      ID: 12345,
+      token: "super-secret-token",
+      angle: 45.5,
+      temperature: 68.2,
+      temp_units: "F",
+      battery: 3.8,
+      gravity: 1.05,
+      interval: 900,
+      RSSI: -65,
+    };
+
+    const mockRequest = {
+      body: ispindelData,
+      log: {
+        info: sinon.stub(),
+        error: sinon.stub(),
+      },
+    } as unknown as FastifyRequest;
+
+    await httpService(mockRequest);
+
+    const infoCalls = (mockRequest.log.info as sinon.SinonStub)
+      .getCalls()
+      .map((call) => String(call.args[0]));
+    t.ok(infoCalls.length > 0, "info logs emitted");
+    for (const msg of infoCalls) {
+      t.notMatch(msg, /super-secret-id/, "does not log URL query secret");
+      t.notMatch(msg, /super-secret-token/, "does not log iSpindel token");
+    }
+
+    const [, options] = fetchStub.firstCall.args;
+    t.ok(options.signal instanceof AbortSignal, "passes AbortSignal timeout to fetch");
+  });
+
+  t.test("does not mutate shared payload and continues past missing URL", async (t) => {
+    const mockConfig = {
+      serverPath: "/test",
+      services: [
+        {
+          type: "http",
+          deviceLabel: "OverriddenLabel",
+          url: "https://service1.example.com/hook",
+        },
+        {
+          type: "http",
+        },
+        {
+          type: "http",
+          url: "https://service2.example.com/hook",
+        },
+      ],
+    };
+    getConfigStub.resolves(mockConfig);
+
+    const ispindelData: IspindelData = {
+      name: "OriginalName",
+      ID: 12345,
+      token: "test-token",
+      angle: 45.5,
+      temperature: 68.2,
+      temp_units: "F",
+      battery: 3.8,
+      gravity: 1.05,
+      interval: 900,
+      RSSI: -65,
+    };
+
+    const mockRequest = {
+      body: ispindelData,
+      log: {
+        info: sinon.stub(),
+        error: sinon.stub(),
+      },
+    } as unknown as FastifyRequest;
+
+    await httpService(mockRequest);
+
+    t.equal(fetchStub.callCount, 2, "calls both valid services despite missing URL in middle");
+    t.equal(ispindelData.name, "OriginalName", "does not mutate original request body");
+    const firstBody = JSON.parse(fetchStub.firstCall.args[1].body);
+    const secondBody = JSON.parse(fetchStub.secondCall.args[1].body);
+    t.equal(firstBody.name, "OverriddenLabel", "first service receives deviceLabel override");
+    t.equal(secondBody.name, "OriginalName", "second service still receives original device name");
+  });
 });

@@ -9,12 +9,12 @@
     {
       "type": "http",
       "deviceLabel": "iSpindel",
-      "url": "http://community.grainfather.com/iot/${GRAINFATHER_ID}/ispindel"
+      "url": "https://community.grainfather.com/iot/${GRAINFATHER_ID}/ispindel"
     },
     {
       "type": "http",
       "deviceLabel": "iSpindel SG",
-      "url": "http://log.brewfather.net/ispindel?id=${BREWFATHER_ID}"
+      "url": "https://log.brewfather.net/ispindel?id=${BREWFATHER_ID}"
     },
     {
       "type": "homeassistant",

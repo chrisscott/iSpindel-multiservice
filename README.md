@@ -54,11 +54,16 @@ By default, the server will look for a `config.json` file in the root of this pr
 
 Since the configuration may store sensitive information, it is a good idea to use environment variables for this info instead of storing it in `config.json`. This allows you to version control your config without worrying about leaking keys or secrets.
 
-To allow this, we use [envsub](https://www.npmjs.com/package/envsub) for environment variable substitution using the `${MYVAR}` format. For example, if you were using `ubidots` as a serivce, and set your Ubidots token in the `UBIDOTS_TOKEN` environment variable, your `config.json` would look something like:
+To allow this, configuration string values support environment variable substitution using the `${MYVAR}` or `${MYVAR:-default}` format:
+
+- `${MYVAR}` is replaced with the value of `MYVAR` (or an empty string if `MYVAR` is unset).
+- `${MYVAR:-default}` uses `default` as a fallback value when `MYVAR` is unset (an explicitly set empty value `MYVAR=""` remains empty).
+
+For example, if you were using `ubidots` as a service, and set your Ubidots token in the `UBIDOTS_TOKEN` environment variable (with a default `serverPath` fallback), your `config.json` would look something like:
 
 ```json
 {
-  "serverPath": "/mySpindel",
+  "serverPath": "/${SERVER_PATH:-mySpindel}",
   "services": [
     {
       "type": "ubidots",

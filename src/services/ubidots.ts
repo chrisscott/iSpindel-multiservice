@@ -1,7 +1,7 @@
 import { FastifyRequest } from "fastify";
 import getConfig, { Service } from "../config";
 import { IspindelData } from "../index.d";
-import { FetchError, isFetchError } from "../helpers";
+import { FETCH_TIMEOUT_MS, FetchError, isFetchError, isSafeDevicePathSegment } from "../helpers";
 
 interface UbiDotsData {
   tilt: number;
@@ -51,6 +51,11 @@ export default async (request: FastifyRequest): Promise<void> => {
         return;
       }
 
+      if (!isSafeDevicePathSegment(name)) {
+        request.log.error("Ubidots service has missing or invalid device name. Skipping service.");
+        return;
+      }
+
       try {
         request.log.info(`Sending data to Ubidots for device ${name}`);
         const response = await fetch(
@@ -62,6 +67,8 @@ export default async (request: FastifyRequest): Promise<void> => {
               "X-Auth-Token": token,
             },
             body: JSON.stringify(payload),
+            redirect: "error",
+            signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
           },
         );
         if (!response.ok) {

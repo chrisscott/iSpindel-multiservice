@@ -444,4 +444,97 @@ test("homeassistant service", async (t) => {
       "logs config load failure message",
     );
   });
+
+  t.test("skips service when token is missing", async (t) => {
+    const mockConfig = {
+      serverPath: "/test",
+      services: [
+        {
+          type: "homeassistant",
+          url: "http://homeassistant.local:8123",
+          deviceLabel: "iSpindel",
+        },
+      ],
+    };
+    getConfigStub.resolves(mockConfig);
+
+    const mockRequest = {
+      body: {
+        name: "iSpindel001",
+        ID: 12345,
+        token: "test-token",
+        angle: 45.5,
+        temperature: 68.2,
+        temp_units: "F",
+        battery: 3.8,
+        gravity: 1.05,
+        interval: 900,
+        RSSI: -65,
+      },
+      log: {
+        info: sinon.stub(),
+        error: sinon.stub(),
+      },
+    } as unknown as FastifyRequest;
+
+    await homeAssistantService(mockRequest);
+    t.notOk(fetchStub.called, "fetch not called when token missing");
+    t.ok((mockRequest.log.error as sinon.SinonStub).called, "error logged when token missing");
+  });
+
+  t.test("skips invalid device name and continues past missing URL", async (t) => {
+    const mockConfig = {
+      serverPath: "/test",
+      services: [
+        {
+          type: "homeassistant",
+          token: "ha-token-123",
+          deviceLabel: "NoUrl",
+        },
+        {
+          type: "homeassistant",
+          url: "http://homeassistant.local:8123/",
+          token: "ha-token-123",
+          deviceLabel: "..",
+        },
+        {
+          type: "homeassistant",
+          url: "http://homeassistant.local:8123/",
+          token: "ha-token-123",
+          deviceLabel: "ValidDevice",
+        },
+      ],
+    };
+    getConfigStub.resolves(mockConfig);
+
+    const mockRequest = {
+      body: {
+        name: "iSpindel001",
+        ID: 12345,
+        token: "test-token",
+        angle: 45.5,
+        temperature: 68.2,
+        temp_units: "F",
+        battery: 3.8,
+        gravity: 1.05,
+        interval: 900,
+        RSSI: -65,
+      },
+      log: {
+        info: sinon.stub(),
+        error: sinon.stub(),
+      },
+    } as unknown as FastifyRequest;
+
+    await homeAssistantService(mockRequest);
+    t.equal(fetchStub.callCount, 4, "still sends metrics to subsequent valid service");
+    const [url, options] = fetchStub.firstCall.args;
+    t.match(
+      url,
+      /^http:\/\/homeassistant\.local:8123\/api\/states\/sensor\.ValidDevice_/,
+      "strips trailing slash from base URL",
+    );
+    t.equal(options.redirect, "error", "disallows redirects");
+    t.ok(options.signal instanceof AbortSignal, "passes AbortSignal timeout");
+  });
 });

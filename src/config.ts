@@ -1,5 +1,3 @@
-/// <reference types="./envsub" />
-import envsub from "envsub";
 import fs from "fs";
 
 export interface Service {
@@ -12,15 +10,36 @@ export interface Service {
 
 export interface Config {
   serverPath?: string;
-  services: [Service];
+  services: Service[];
 }
 
-interface EnvsubResult {
-  templateFile: string;
-  templateContents: string;
-  outputFile: string;
-  outputContents: string;
-}
+const ENV_VAR_PATTERN = /\$\{\s*([a-zA-Z_][a-zA-Z0-9_]*)(?::-([^}]*))?\s*\}/g;
+
+const substituteEnvInString = (value: string): string =>
+  value.replace(ENV_VAR_PATTERN, (_match, varName: string, defaultValue?: string) => {
+    const envVal = process.env[varName];
+    if (envVal !== undefined) {
+      return envVal;
+    }
+    return defaultValue ?? "";
+  });
+
+const substituteEnvVars = (value: unknown): unknown => {
+  if (typeof value === "string") {
+    return substituteEnvInString(value);
+  }
+  if (Array.isArray(value)) {
+    return value.map(substituteEnvVars);
+  }
+  if (value !== null && typeof value === "object") {
+    const result: Record<string, unknown> = {};
+    for (const [key, val] of Object.entries(value)) {
+      result[key] = substituteEnvVars(val);
+    }
+    return result;
+  }
+  return value;
+};
 
 export default async (
   templateFile = process.env.CONFIG_FILE_PATH
@@ -31,7 +50,7 @@ export default async (
     throw new Error(`Template file ${templateFile} does not exist.`);
   }
   process.stdout.write(`Using config file ${templateFile}\n`);
-  const result: EnvsubResult = await envsub({ templateFile, outputFile: "/dev/null" });
-  const config: Config = JSON.parse(result.outputContents);
-  return config;
+  const rawContents = await fs.promises.readFile(templateFile, "utf8");
+  const parsed: unknown = JSON.parse(rawContents);
+  return substituteEnvVars(parsed) as Config;
 };

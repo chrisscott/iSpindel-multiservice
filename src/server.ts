@@ -1,4 +1,4 @@
-import { FastifyInstance } from "fastify";
+import { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import fastify from "fastify";
 import getConfig from "./config";
 import debug from "./services/debug";
@@ -9,6 +9,16 @@ import homeAssistant from "./services/homeassistant";
 export interface ServerOptions {
   logger?: boolean | object;
 }
+
+const MAX_BODY_LIMIT_BYTES = 16 * 1024;
+
+const runOnSuccess =
+  (hook: (request: FastifyRequest) => Promise<void>) =>
+  async (request: FastifyRequest, reply: FastifyReply): Promise<void> => {
+    if (reply.statusCode >= 200 && reply.statusCode < 300) {
+      await hook(request);
+    }
+  };
 
 /**
  * Creates and configures the Fastify server instance
@@ -26,12 +36,8 @@ export async function createServer(opts: ServerOptions = {}): Promise<FastifyIns
 
   const server = fastify({
     logger: loggerConfig,
+    bodyLimit: MAX_BODY_LIMIT_BYTES,
   });
-
-  server.addHook("onResponse", debug);
-  server.addHook("onResponse", ubidots);
-  server.addHook("onResponse", httpHook);
-  server.addHook("onResponse", homeAssistant);
 
   const routeOpts = {
     schema: {
@@ -41,6 +47,7 @@ export async function createServer(opts: ServerOptions = {}): Promise<FastifyIns
           name: { type: "string" },
           ID: { type: "number" },
           token: { type: "string" },
+          angle: { type: "number" },
           temperature: { type: "number" },
           temp_units: { type: "string" },
           battery: { type: "number" },
@@ -50,6 +57,12 @@ export async function createServer(opts: ServerOptions = {}): Promise<FastifyIns
         },
       },
     },
+    onResponse: [
+      runOnSuccess(debug),
+      runOnSuccess(ubidots),
+      runOnSuccess(httpHook),
+      runOnSuccess(homeAssistant),
+    ],
   };
 
   server.get("/", async () => "🍺");

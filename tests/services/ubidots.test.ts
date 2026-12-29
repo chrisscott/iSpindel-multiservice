@@ -312,4 +312,81 @@ test("ubidots service", async (t) => {
       "logs config load failure message",
     );
   });
+
+  t.test("rejects dot-segment and missing device names", async (t) => {
+    const mockConfig = {
+      serverPath: "/test",
+      services: [
+        {
+          type: "ubidots",
+          token: "ubidots-token-123",
+        },
+      ],
+    };
+    getConfigStub.resolves(mockConfig);
+
+    for (const badName of ["..", ".", "", undefined]) {
+      fetchStub.resetHistory();
+      const mockRequest = {
+        body: {
+          name: badName,
+          ID: 12345,
+          token: "test-token",
+          angle: 45.5,
+          temperature: 68.2,
+          temp_units: "F",
+          battery: 3.8,
+          gravity: 1.05,
+          interval: 900,
+          RSSI: -65,
+        },
+        log: {
+          info: sinon.stub(),
+          error: sinon.stub(),
+        },
+      } as unknown as FastifyRequest;
+
+      await ubidotsService(mockRequest);
+      t.notOk(fetchStub.called, `fetch not called for invalid name ${String(badName)}`);
+      t.ok((mockRequest.log.error as sinon.SinonStub).called, "error logged for invalid name");
+    }
+  });
+
+  t.test("sets redirect error and AbortSignal timeout on fetch", async (t) => {
+    const mockConfig = {
+      serverPath: "/test",
+      services: [
+        {
+          type: "ubidots",
+          deviceLabel: "TestDevice",
+          token: "ubidots-token-123",
+        },
+      ],
+    };
+    getConfigStub.resolves(mockConfig);
+
+    const mockRequest = {
+      body: {
+        name: "iSpindel001",
+        ID: 12345,
+        token: "test-token",
+        angle: 45.5,
+        temperature: 68.2,
+        temp_units: "F",
+        battery: 3.8,
+        gravity: 1.05,
+        interval: 900,
+        RSSI: -65,
+      },
+      log: {
+        info: sinon.stub(),
+        error: sinon.stub(),
+      },
+    } as unknown as FastifyRequest;
+
+    await ubidotsService(mockRequest);
+    const [, options] = fetchStub.firstCall.args;
+    t.equal(options.redirect, "error", "disallows redirects to prevent token leakage");
+    t.ok(options.signal instanceof AbortSignal, "passes AbortSignal timeout to fetch");
+  });
 });

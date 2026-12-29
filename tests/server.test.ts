@@ -3,7 +3,7 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import sinon from "sinon";
-import { createServer } from "../src/server";
+import startServer, { createServer, getPort } from "../src/server";
 import getConfig from "../src/config";
 import { sanitizeUrlForLog } from "../src/helpers";
 
@@ -206,6 +206,102 @@ test("server integration tests", async (t) => {
       t.equal(sanitizeUrlForLog("not a url"), "[invalid-url]", "handles invalid URLs safely");
     },
   );
+
+  await t.test(
+    "getConfig falls back to default config.json when CONFIG_FILE_PATH is unset",
+    async (t) => {
+      const savedConfigPath = process.env.CONFIG_FILE_PATH;
+      delete process.env.CONFIG_FILE_PATH;
+      const existsStub = sinon.stub(fs, "existsSync").returns(false);
+
+      try {
+        await t.rejects(getConfig(), /config\.json does not exist/);
+        t.ok(existsStub.calledOnce, "checked default config path");
+        t.match(
+          existsStub.firstCall.args[0] as string,
+          /config\.json$/,
+          "default path ends with config.json",
+        );
+      } finally {
+        process.env.CONFIG_FILE_PATH = savedConfigPath;
+      }
+    },
+  );
+
+  await t.test("createServer rejects when config is missing serverPath", async (t) => {
+    const savedConfigPath = process.env.CONFIG_FILE_PATH;
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ispindel-missing-path-"));
+    const tmpConfig = path.join(tmpDir, "config.json");
+    fs.writeFileSync(tmpConfig, JSON.stringify({ services: [] }));
+    process.env.CONFIG_FILE_PATH = tmpConfig;
+
+    try {
+      await t.rejects(createServer({ logger: false }), /Missing serverPath/);
+    } finally {
+      process.env.CONFIG_FILE_PATH = savedConfigPath;
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  await t.test("createServer configures default logger based on ISMS_DEBUG", async (t) => {
+    const savedDebug = process.env.ISMS_DEBUG;
+
+    try {
+      delete process.env.ISMS_DEBUG;
+      const infoServer = await createServer();
+      t.equal(infoServer.log.level, "info", "defaults to info log level");
+      await infoServer.close();
+
+      process.env.ISMS_DEBUG = "1";
+      const debugServer = await createServer();
+      t.equal(debugServer.log.level, "debug", "uses debug log level when ISMS_DEBUG is set");
+      await debugServer.close();
+    } finally {
+      if (savedDebug === undefined) {
+        delete process.env.ISMS_DEBUG;
+      } else {
+        process.env.ISMS_DEBUG = savedDebug;
+      }
+    }
+  });
+
+  await t.test("getPort resolves PORT env var or defaults to 8080", async (t) => {
+    const savedPort = process.env.PORT;
+    try {
+      delete process.env.PORT;
+      t.equal(getPort(), 8080, "defaults to 8080 when PORT is unset");
+      t.equal(getPort("3000"), 3000, "parses explicit port string");
+    } finally {
+      if (savedPort === undefined) {
+        delete process.env.PORT;
+      } else {
+        process.env.PORT = savedPort;
+      }
+    }
+  });
+
+  await t.test("startServer listens on configured port and exits on listen error", async (t) => {
+    const savedPort = process.env.PORT;
+
+    try {
+      process.env.PORT = "0";
+      const server = await startServer({ logger: false });
+      t.ok(server.server.listening, "server is listening on ephemeral port");
+      await server.close();
+
+      process.env.PORT = "99999";
+      const exitStub = sinon.stub(process, "exit");
+      const failedServer = await startServer({ logger: false });
+      t.ok(exitStub.calledOnceWithExactly(1), "exits with code 1 when listen fails");
+      await failedServer.close();
+    } finally {
+      if (savedPort === undefined) {
+        delete process.env.PORT;
+      } else {
+        process.env.PORT = savedPort;
+      }
+    }
+  });
 
   // Clean up
   t.teardown(() => {

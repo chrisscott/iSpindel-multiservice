@@ -73,16 +73,25 @@ export async function createServer(opts: ServerOptions = {}): Promise<FastifyIns
 }
 
 /**
+ * Resolves the listen port from the environment, defaulting to 8080
+ */
+export function getPort(envPort = process.env.PORT): number {
+  return envPort ? parseInt(envPort, 10) : 8080;
+}
+
+/**
  * Starts the server and listens on the configured port
  */
-export default async (): Promise<void> => {
-  const port = process.env.PORT ? parseInt(process.env.PORT, 10) : 8080;
-  const server = await createServer();
+export default async (opts?: ServerOptions): Promise<FastifyInstance> => {
+  const port = getPort();
+  const server = await createServer(opts);
 
-  server.listen({ port, host: "::" }, (err) => {
-    if (err) {
-      server.log.error(err);
-      process.exit(1);
-    }
-  });
+  try {
+    await server.listen({ port, host: "::" });
+  } catch (err) {
+    server.log.error(err);
+    process.exit(1);
+  }
+
+  return server;
 };

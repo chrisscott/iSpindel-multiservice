@@ -22,19 +22,19 @@
   },
   "dependencies": {
     "dotenv": "^18.0.10",
-    "fastify": "^5.12.9"
+    "fastify": "^5.12.10"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
     "@types/sinon": "^22.0.2",
     "dotenv-cli": "^11.1.0",
-    "nodemon": "^3.1.14",
-    "oxfmt": "0.83.0",
-    "oxlint": "1.98.0",
-    "release-it": "^21.2.0",
-    "rimraf": "^6.1.5",
+    "nodemon": "^3.1.15",
+    "oxfmt": "0.85.0",
+    "oxlint": "1.100.0",
+    "release-it": "^21.3.0",
+    "rimraf": "^6.1.7",
     "sinon": "^22.1.0",
-    "tap": "^21.8.1",
+    "tap": "^21.8.2",
     "typescript": "^6.0.3"
   },
   "nodemonConfig": {
@@ -49,5 +49,12 @@
       "build/tests/**/*.test.js"
     ]
   },
-  "packageManager": "pnpm@10.26.2+sha512.0e308ff2005fc7410366f154f625f6631ab2b16b1d2e70238444dd6ae9d630a8482d92a451144debc492416896ed16f7b114a86ec68b8404b2443869e68ffda6"
+  "packageManager": "pnpm@10.26.2+sha512.0e308ff2005fc7410366f154f625f6631ab2b16b1d2e70238444dd6ae9d630a8482d92a451144debc492416896ed16f7b114a86ec68b8404b2443869e68ffda6",
+  "pnpm": {
+    "overrides": {
+      "glob@<14.0.6": "^14.0.9",
+      "minimatch@<11.0.8": "^11.0.8",
+      "tar@<8.0.2": "^8.0.2"
+    }
+  }
 }
